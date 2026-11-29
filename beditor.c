@@ -1,10 +1,13 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/ioctl.h>
+#include <string.h>
 #include <termios.h>
 #include <unistd.h>
 #include <ctype.h>
 #include <errno.h>
+#include <sys/ioctl.h>
+
+#define BEDITOR_VERSION "0.0.1"
 
 #define CTRL_KEY(k) ((k) & 0x1f)
 
@@ -38,7 +41,6 @@ void enable_raw_mode()
   atexit(disable_raw_mode);
   struct termios raw = E.orig_termios;
 
-  /* raw mode flags */
   raw.c_iflag &= ~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
   raw.c_oflag &= ~(OPOST);
   raw.c_cflag |= (CS8);
@@ -47,12 +49,10 @@ void enable_raw_mode()
   raw.c_cc[VMIN] = 0;
   raw.c_cc[VTIME] = 1;
 
-  /* save a new terminal flags */
   if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) == -1)
     die("tcsetattr");
 }
 
-/* read key from keyboard */
 char editor_read_key()
 {
   int nread;
@@ -89,6 +89,30 @@ int get_cursor_pos(int *rows, int *cols)
   return 0;
 }
 
+struct abuf {
+  char *b;
+  int len;
+};
+
+#define ABUF_INIT {NULL, 0}
+
+void ab_append(struct abuf *ab, const char *s, int len)
+{
+  char *new = realloc(ab->b, ab->len + len);
+
+  if(new == NULL)
+    return;
+
+  memcpy(&new[ab->len], s, len);
+  ab->b = new;
+  ab->len += len;
+}
+
+void ab_free(struct abuf *ab)
+{
+  free(ab->b);
+}
+
 int get_window_size(int *rows, int *cols)
 {
   struct winsize ws;
@@ -104,27 +128,50 @@ int get_window_size(int *rows, int *cols)
   }
 }
 
-/* drawing section */
-void editor_draw_rows()
+void editor_draw_rows(struct abuf *ab)
 {
   for(int y = 0; y < E.screenrows; y++) {
-    write(STDOUT_FILENO, "~", 1);
+    if(y == E.screenrows / 3) {
+      char welcome[80];
+      int welcomelen = snprintf(welcome, sizeof(welcome),
+      "beditor -- version %s", BEDITOR_VERSION);
+      if(welcomelen > E.screencols)
+        welcomelen = E.screencols;
+      int padding = (E.screencols - welcomelen) / 2;
+      if(padding) {
+        ab_append(ab, "~", 1);
+        padding--;
+      }
+      while(padding--)
+        ab_append(ab, " ", 1);
+      ab_append(ab, welcome, welcomelen);
+    }
+    else {
+      ab_append(ab, "~", 1);
+    }
+
+    ab_append(ab, "\x1b[K", 3);
     if(y < E.screenrows - 1)
-      write(STDOUT_FILENO, "\r\n", 2);
+      ab_append(ab, "\r\n", 2);
   }
 }
 
-/* refresh screen and draw rows */
 void editor_refresh_screen()
 {
-  write(STDOUT_FILENO, "\x1b[2J", 4);
-  write(STDOUT_FILENO, "\x1b[H", 3);
+  struct abuf ab = ABUF_INIT;
 
-  editor_draw_rows();
-  write(STDOUT_FILENO, "\x1b[H", 3);
+  ab_append(&ab, "\x1b[?25l", 6);
+  ab_append(&ab, "\x1b[H", 3);
+
+  editor_draw_rows(&ab);
+
+  ab_append(&ab, "\x1b[H", 3);
+  ab_append(&ab, "\x1b[?25h", 6);
+
+  write(STDOUT_FILENO, ab.b, ab.len);
+  ab_free(&ab);
 }
 
-/* process keypress event */
 void editor_process_keypress()
 {
   char c = editor_read_key();

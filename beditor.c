@@ -12,6 +12,8 @@
 #define CTRL_KEY(k) ((k) & 0x1f)
 
 struct editor_config {
+  int cx;
+  int cy;
   int screenrows;
   int screencols;
   struct termios orig_termios;
@@ -165,11 +167,32 @@ void editor_refresh_screen()
 
   editor_draw_rows(&ab);
 
-  ab_append(&ab, "\x1b[H", 3);
+  char buf[32];
+  snprintf(buf, sizeof(buf), "\x1b[%d;%dH", E.cy + 1, E.cx + 1);
+  ab_append(&ab, buf, strlen(buf));
+
   ab_append(&ab, "\x1b[?25h", 6);
 
   write(STDOUT_FILENO, ab.b, ab.len);
   ab_free(&ab);
+}
+
+void editor_move_cursor(char key)
+{
+  switch(key) {
+    case CTRL_KEY('b'):
+      E.cx--;
+      break;
+    case CTRL_KEY('f'):
+      E.cx++;
+      break;
+    case CTRL_KEY('p'):
+      E.cy--;
+      break;
+    case CTRL_KEY('n'):
+      E.cy++;
+      break;
+  }
 }
 
 void editor_process_keypress()
@@ -181,11 +204,20 @@ void editor_process_keypress()
       write(STDOUT_FILENO, "\x1b[H", 3);
       exit(0);
       break;
+
+    case CTRL_KEY('b'):
+    case CTRL_KEY('f'):
+    case CTRL_KEY('p'):
+    case CTRL_KEY('n'):
+      editor_move_cursor(c);
+      break;
   }
 }
 
 void init_editor()
 {
+  E.cx = 0;
+  E.cy = 0;
   if(get_window_size(&E.screenrows, &E.screencols) == -1)
     die("get_window_size");
 }

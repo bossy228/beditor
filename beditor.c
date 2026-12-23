@@ -71,7 +71,7 @@ int get_cursor_pos(int *rows, int *cols)
   char buf[32];
   unsigned int i = 0;
 
-  if(write(STDOUT_FILENO, "\x1b1[6n", 4) != 4)
+  if(write(STDOUT_FILENO, "\x1b[6n", 4) != 4)
     return -1;
 
   while(i < sizeof(buf) - 1) {
@@ -177,20 +177,24 @@ void editor_refresh_screen()
   ab_free(&ab);
 }
 
-void editor_move_cursor(char key)
+void editor_move_cursor(int key)
 {
   switch(key) {
     case CTRL_KEY('b'):
-      E.cx--;
+      if(E.cx != 0)
+        E.cx--;
       break;
     case CTRL_KEY('f'):
-      E.cx++;
+      if(E.cx != E.screencols - 1)
+        E.cx++;
       break;
     case CTRL_KEY('p'):
-      E.cy--;
+      if(E.cy != 0)
+        E.cy--;
       break;
     case CTRL_KEY('n'):
-      E.cy++;
+      if(E.cy != E.screenrows - 1)
+        E.cy++;
       break;
   }
 }

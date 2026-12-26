@@ -6,16 +6,24 @@
 #include <ctype.h>
 #include <errno.h>
 #include <sys/ioctl.h>
+#include <sys/types.h>
 
 #define BEDITOR_VERSION "0.0.1"
 
 #define CTRL_KEY(k) ((k) & 0x1f)
+
+typedef struct {
+  int size;
+  char *chars;
+} erow;
 
 struct editor_config {
   int cx;
   int cy;
   int screenrows;
   int screencols;
+  int numrows;
+  erow row;
   struct termios orig_termios;
 };
 
@@ -130,26 +138,46 @@ int get_window_size(int *rows, int *cols)
   }
 }
 
+void editor_open()
+{
+  char *line = "Hello, World!\n";
+  ssize_t linelen = 13;
+
+  E.row.size = linelen;
+  E.row.chars = malloc(linelen + 1);
+  memcpy(E.row.chars, line, linelen);
+  E.row.chars[linelen] = '\0';
+  E.numrows = 1;
+}
+
 void editor_draw_rows(struct abuf *ab)
 {
   for(int y = 0; y < E.screenrows; y++) {
-    if(y == E.screenrows / 3) {
-      char welcome[80];
-      int welcomelen = snprintf(welcome, sizeof(welcome),
-      "beditor -- version %s", BEDITOR_VERSION);
-      if(welcomelen > E.screencols)
-        welcomelen = E.screencols;
-      int padding = (E.screencols - welcomelen) / 2;
-      if(padding) {
-        ab_append(ab, "~", 1);
-        padding--;
+    if(y >= E.numrows) {
+      if(y == E.screenrows / 3) {
+        char welcome[80];
+        int welcomelen = snprintf(welcome, sizeof(welcome),
+                                  "beditor -- version %s", BEDITOR_VERSION);
+        if(welcomelen > E.screencols)
+          welcomelen = E.screencols;
+        int padding = (E.screencols - welcomelen) / 2;
+        if(padding) {
+          ab_append(ab, "~", 1);
+          padding--;
+        }
+        while(padding--)
+          ab_append(ab, " ", 1);
+        ab_append(ab, welcome, welcomelen);
       }
-      while(padding--)
-        ab_append(ab, " ", 1);
-      ab_append(ab, welcome, welcomelen);
+      else {
+        ab_append(ab, "~", 1);
+      }
     }
     else {
-      ab_append(ab, "~", 1);
+      int len = E.row.size;
+      if(len > E.screencols)
+        len = E.screencols;
+      ab_append(ab, E.row.chars, len);
     }
 
     ab_append(ab, "\x1b[K", 3);
@@ -196,6 +224,16 @@ void editor_move_cursor(int key)
       if(E.cy != E.screenrows - 1)
         E.cy++;
       break;
+
+    case CTRL_KEY('d'):
+      while(E.cy != E.screenrows - 1)
+        E.cy++;
+      break;
+
+    case CTRL_KEY('u'):
+      while(E.cy != 0)
+        E.cy--;
+      break;
   }
 }
 
@@ -213,6 +251,9 @@ void editor_process_keypress()
     case CTRL_KEY('f'):
     case CTRL_KEY('p'):
     case CTRL_KEY('n'):
+
+    case CTRL_KEY('d'):
+    case CTRL_KEY('u'):
       editor_move_cursor(c);
       break;
   }
@@ -222,6 +263,8 @@ void init_editor()
 {
   E.cx = 0;
   E.cy = 0;
+  E.numrows = 0;
+
   if(get_window_size(&E.screenrows, &E.screencols) == -1)
     die("get_window_size");
 }
@@ -230,6 +273,7 @@ int main()
 {
   enable_raw_mode();
   init_editor();
+  editor_open();
 
   while(1) {
     editor_process_keypress();
